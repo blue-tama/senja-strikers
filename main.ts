@@ -6,7 +6,7 @@
 // reads nothing outside its own repository: the output directory is /output
 // inside the grader, or $MAKEFUN_OUTPUT_DIR anywhere else.
 
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
@@ -17,6 +17,22 @@ function outputDir() {
   const fromEnv = process.env.MAKEFUN_OUTPUT_DIR;
   if (fromEnv && fromEnv.length > 0) return resolve(fromEnv);
   return '/output';
+}
+
+function clearOutputDir(out: string): void {
+  // Clear the entries inside the output directory, never the directory
+  // itself: in the grader the output directory is /output, writable, but
+  // its parent (/) is not writable by the non-root user the program runs
+  // as, so removing /output itself fails with EACCES and the whole run
+  // exits 1. Removing the entries inside it leaves the same clean state
+  // a fresh directory would have, and a second run writes the same bytes.
+  // (A stray non-directory at the output path is the one exception: it is
+  // removed so the directory can be created, as before.)
+  if (existsSync(out) && !lstatSync(out).isDirectory()) rmSync(out, { force: true });
+  mkdirSync(out, { recursive: true });
+  for (const entry of readdirSync(out)) {
+    rmSync(join(out, entry), { recursive: true, force: true });
+  }
 }
 
 function copyEntryTree(sourceDir, targetDir) {
@@ -36,8 +52,7 @@ function main() {
 
   // Start from a clean output directory so a second run writes the same
   // bytes as the first: nothing stale survives between runs.
-  rmSync(out, { recursive: true, force: true });
-  mkdirSync(out, { recursive: true });
+  clearOutputDir(out);
 
   copyEntryTree(gameSource, join(out, 'game'));
   copyEntryTree(shotsSource, join(out, 'screenshots'));
